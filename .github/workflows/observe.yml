@@ -1,0 +1,78 @@
+name: Public rule observation
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    - cron: '31 5 * * 2'
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify locked public input
+        run: |
+          set -euo pipefail
+          sha=$(python3 -B -m scripts.check_catalog)
+          python3 -B -m scripts.public_rules.watch --public-input catalog/public-v1.json "$sha" check
+      - name: Run offline tests and check LF endings
+        run: python3 -B -m unittest discover -s tests -v
+
+  observe:
+    needs: test
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    concurrency:
+      group: public-rule-observation
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Restore public digest history only
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/public-history/floating.json
+          key: public-observation-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: public-observation-v1-
+      - name: Check public revisions and hashes without publishing any payload
+        env:
+          CORE_SHA: ${{ vars.PUBLIC_MIHOMO_11934_AMD64_SHA256 }}
+        run: |
+          set -euo pipefail
+          trap 'echo "Unverified · paused · public observation or page check failed." >> "$GITHUB_STEP_SUMMARY"' ERR
+          args=()
+          if [[ -n "$CORE_SHA" ]]; then
+            [[ "$CORE_SHA" =~ ^[a-f0-9]{64}$ ]]
+            bin="$RUNNER_TEMP/mihomo"
+            curl -qfsSL --proto '=https' --proto-redir '=https' --max-filesize 67108864 --max-time 90 \
+              'https://github.com/MetaCubeX/mihomo/releases/download/v1.19.34/mihomo-linux-amd64-v1.19.34.gz' -o "$bin.gz"
+            (ulimit -f 98304 && gzip -dc "$bin.gz" > "$bin")
+            printf '%s  %s\n' "$CORE_SHA" "$bin" | sha256sum --check --status
+            chmod 700 "$bin"
+            args=(--tool "$bin" --tool-sha256 "$CORE_SHA")
+          fi
+          sha=$(python3 -B -m scripts.check_catalog)
+          rc=0
+          python3 -B -m scripts.public_rules.watch --public-input catalog/public-v1.json "$sha" watch "$RUNNER_TEMP/public-audit" --check-pages --history "$RUNNER_TEMP/public-history" --summary "$GITHUB_STEP_SUMMARY" "${args[@]}" || rc=$?
+          if [[ $rc == 2 ]]; then
+            echo '::warning::Partial domain comparison only. Promotion disabled. Inspect coverage and compare locally.'
+          elif [[ $rc != 0 ]]; then
+            echo 'Unverified · paused · no complete comparison receipt.' >> "$GITHUB_STEP_SUMMARY"
+            exit "$rc"
+          fi
+      - name: Keep only identity hashes and the last public SHA-256
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/public-history/floating.json
+          key: public-observation-v1-${{ github.run_id }}-${{ github.run_attempt }}

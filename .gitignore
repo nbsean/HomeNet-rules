@@ -1,0 +1,10 @@
+__pycache__/
+*.py[cod]
+.venv/
+.history/
+.audit/
+floating.json
+*.jsonl.gz
+*.mrs
+.env
+.env.*
