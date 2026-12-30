@@ -1,13 +1,10 @@
 # HomeNet-rules
 
-Read-only observations of public MetaCubeX and Sukka rule sources. The
-[lock](catalog/lock.json) identifies the HomeNet commit and SHA-256 of the
-public catalog. This repository contains no upstream rule bundles. Observations
-never authorize a switch or publish rules.
+See what changed in public MetaCubeX and Sukka rules. The checks produce a report. They never publish rules or change traffic on your router.
 
-## Offline checks
+## Check the catalog offline
 
-Use Python 3.12 on Linux with the standard library. Run from the repository root.
+Run from the repo root on Linux with Python 3.12. No extra packages needed.
 
 ```sh
 set -eu
@@ -16,10 +13,9 @@ python3 -B -m scripts.public_rules.watch --public-input catalog/public-v1.json "
 python3 -B -m unittest discover -s tests -v
 ```
 
-## Online observation
+## Compare live sources
 
-Use a fresh scratch directory for the comparison. Only the local summary and
-digest history remain after the page check.
+This saves a summary in a temporary folder and keeps checksum history in `.history`.
 
 ```sh
 set -eu
@@ -32,22 +28,13 @@ echo "Exit $rc. Summary at $work/summary.md"
 if [ "$rc" -ne 0 ] && [ "$rc" -ne 2 ]; then exit "$rc"; fi
 ```
 
-Exit 2 means partial comparison or unverified pages. Promotion stays disabled.
-Without a converter, MRS files contribute digests only. To check decoded pages,
-append `--tool /absolute/path/to/mihomo --tool-sha256 HEX` to the watch arguments.
-Use a trusted SHA-256 of the **decompressed** Linux amd64 v1.19.34 executable.
+**Exit 2 means the comparison was incomplete.** Read the summary even if CI passed. By default, MRS files only get checksums. To inspect their contents, add `--tool /absolute/path/to/mihomo --tool-sha256 HEX` using the trusted SHA-256 of the **unpacked** Linux amd64 v1.19.34 executable.
 
-Pull requests and pushes to main run offline checks. On main, manual runs and
-the Tuesday 05:31 UTC schedule also observe public sources. The optional
-repository variable `PUBLIC_MIHOMO_11934_AMD64_SHA256` enables the verified
-converter. Only `floating.json` is cached. A green job can include an exit 2
-warning. Read the summary for coverage and verification status.
+Pull requests and pushes to main run offline checks. Manual runs on main and the Tuesday 05:31 UTC job also check live sources. Set `PUBLIC_MIHOMO_11934_AMD64_SHA256` to enable decoding in CI.
 
-## Refresh from HomeNet
+## Update the catalog
 
-Start with a local clone of [HomeNet](https://github.com/nbsean/HomeNet).
-Select a reviewed full commit ID. Export from a clean archive in a temporary
-directory so local changes cannot enter the snapshot.
+Review the full commit ID in your local [HomeNet](https://github.com/nbsean/HomeNet) clone first. This replaces the catalog and [lock file](catalog/lock.json) from that commit.
 
 ```sh
 set -eu
@@ -68,6 +55,6 @@ PY
 python3 -B -m scripts.check_catalog
 ```
 
-Review the catalog and lock together, then rerun the offline checks. Review
-observer code updates separately. The ten modules in `scripts/public_rules/`
-originate from the same HomeNet export. See [LICENSE](LICENSE) for GPL terms.
+Review both files together, then rerun the offline checks. Keep changes to the comparison scripts separate.
+
+[License](LICENSE)
